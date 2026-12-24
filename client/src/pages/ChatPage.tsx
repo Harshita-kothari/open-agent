@@ -33,6 +33,8 @@ export function ChatPage() {
   const [chatsLoaded, setChatsLoaded] = useState(false);
   const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [viewedChat, setViewedChat] = useState<Chat | null>(null);
+  const [chatsStatus, setChatsStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  const [settledChatId, setSettledChatId] = useState<string>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,6 +60,8 @@ export function ChatPage() {
     ?? archivedChats.find((chat) => chat.id === chatId)
     ?? (viewedChat?.id === chatId ? viewedChat : undefined);
   const title = currentChat?.title || 'New chat';
+  const title = chats.find((chat) => chat.id === chatId)?.title || 'New chat';
+  const messagesLoading = chatId !== undefined && settledChatId !== chatId;
   const activeTitle = chats.find((chat) => chat.id === chatId)?.title;
   const disabledTools = chatId
     ? chats.find((chat) => chat.id === chatId)?.disabledTools ?? []
@@ -88,6 +92,15 @@ export function ChatPage() {
         setChatsLoaded(true);
       })
       .catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : 'Unable to load chats.'));
+    listChats()
+      .then((loadedChats) => {
+        setChats(loadedChats);
+        setChatsStatus('loaded');
+      })
+      .catch((reason: unknown) => {
+        setChatsStatus('failed');
+        setError(reason instanceof ApiError ? reason.message : 'Unable to load chats.');
+      });
   }, []);
 
   useEffect(() => {
@@ -113,16 +126,19 @@ export function ChatPage() {
 
     if (!chatId) {
       resetAutoScroll();
+      setSettledChatId(undefined);
       setMessages([]);
     } else if (startedChatId.current === chatId) {
       startedChatId.current = null;
     } else {
       resetAutoScroll();
+      setSettledChatId(undefined);
       setMessages([]);
       listMessages(chatId)
         .then((loadedMessages) => {
           if (!ignore) {
             resetAutoScroll();
+            setSettledChatId(chatId);
             setMessages((current) => {
               const streamedAssistantById = new Map(
                 current
@@ -140,7 +156,9 @@ export function ChatPage() {
           }
         })
         .catch((reason: unknown) => {
-          if (!ignore) setError(reason instanceof ApiError ? reason.message : 'Unable to load messages.');
+          if (ignore) return;
+          setSettledChatId(chatId);
+          setError(reason instanceof ApiError ? reason.message : 'Unable to load messages.');
         });
     }
 
@@ -322,6 +340,7 @@ export function ChatPage() {
       refreshChat(event.conversationId);
       if (!responseIsVisible) return;
       startedChatId.current = event.conversationId;
+      setSettledChatId(event.conversationId);
       navigate(`/chats/${event.conversationId}`, { replace: true });
     } else if (event.type === 'token') {
       if (!responseIsVisible) return;
@@ -370,6 +389,9 @@ export function ChatPage() {
         onNewChat={newChat} onRenameChat={handleRenameChat} onArchiveChat={handleArchiveChat}
         onLoadArchivedChats={handleLoadArchivedChats} onSignOut={() => void logout()}
         onClose={() => setSidebarOpen(false)} onCollapse={collapseSidebar} />
+      <ChatSidebar chats={chats} status={chatsStatus} chatId={chatId} userName={user?.name} open={sidebarOpen} collapsed={sidebarCollapsed}
+        onNewChat={newChat} onRenameChat={handleRenameChat} onSignOut={() => void logout()} onClose={() => setSidebarOpen(false)}
+        onCollapse={collapseSidebar} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AppHeader title={title} sidebarCollapsed={sidebarCollapsed} onMenuClick={openSidebar} messages={messages} busy={busy} />
         {currentChat?.archivedAt && (
@@ -399,7 +421,8 @@ export function ChatPage() {
             lastScrollTopRef.current = scrollTop;
           }}
         >
-          <MessageList messages={messages} busy={busy} activeTools={activeTools} onSuggestion={applySuggestion} />
+          {messagesLoading && chatsStatus !== 'loading' && <p role="status" className="sr-only">Loading…</p>}
+          <MessageList messages={messages} loading={messagesLoading} busy={busy} activeTools={activeTools} onSuggestion={applySuggestion} />
           <div ref={bottom} />
         </section>
         <div className="w-full px-4 pb-4 sm:px-10 sm:pb-6">
