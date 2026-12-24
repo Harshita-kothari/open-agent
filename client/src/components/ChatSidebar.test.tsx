@@ -129,16 +129,6 @@ describe('ChatSidebar archiving', () => {
               archivedAt: new Date(2026, 11, 20, 10, 0).toISOString(),
             },
           ]}
-describe('ChatSidebar loading states', () => {
-  function renderWithStatus(
-    status: 'loading' | 'loaded' | 'failed',
-    chats: { id: string; title: string }[] = [],
-  ) {
-    return render(
-      <MemoryRouter>
-        <ChatSidebar
-          chats={chats}
-          status={status}
           open={false}
           collapsed={false}
           onNewChat={vi.fn()}
@@ -164,6 +154,27 @@ describe('ChatSidebar loading states', () => {
     expect(onArchiveChat).toHaveBeenCalledWith('chat-old', false);
   });
 });
+
+describe('ChatSidebar loading states', () => {
+  function renderWithStatus(
+    status: 'loading' | 'loaded' | 'failed',
+    chats: { id: string; title: string }[] = [],
+  ) {
+    return render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={chats}
+          status={status}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
   }
 
   it('shows a loading status instead of the empty message while loading', () => {

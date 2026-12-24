@@ -60,7 +60,6 @@ export function ChatPage() {
     ?? archivedChats.find((chat) => chat.id === chatId)
     ?? (viewedChat?.id === chatId ? viewedChat : undefined);
   const title = currentChat?.title || 'New chat';
-  const title = chats.find((chat) => chat.id === chatId)?.title || 'New chat';
   const messagesLoading = chatId !== undefined && settledChatId !== chatId;
   const activeTitle = chats.find((chat) => chat.id === chatId)?.title;
   const disabledTools = chatId
@@ -90,11 +89,6 @@ export function ChatPage() {
       .then((loadedChats) => {
         setChats(loadedChats);
         setChatsLoaded(true);
-      })
-      .catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : 'Unable to load chats.'));
-    listChats()
-      .then((loadedChats) => {
-        setChats(loadedChats);
         setChatsStatus('loaded');
       })
       .catch((reason: unknown) => {
@@ -387,11 +381,8 @@ export function ChatPage() {
     <div className="flex h-dvh min-h-120 bg-background">
       <ChatSidebar chats={chats} archivedChats={archivedChats} chatId={chatId} userName={user?.name} open={sidebarOpen} collapsed={sidebarCollapsed}
         onNewChat={newChat} onRenameChat={handleRenameChat} onArchiveChat={handleArchiveChat}
-        onLoadArchivedChats={handleLoadArchivedChats} onSignOut={() => void logout()}
+        status={chatsStatus} onLoadArchivedChats={handleLoadArchivedChats} onSignOut={() => void logout()}
         onClose={() => setSidebarOpen(false)} onCollapse={collapseSidebar} />
-      <ChatSidebar chats={chats} status={chatsStatus} chatId={chatId} userName={user?.name} open={sidebarOpen} collapsed={sidebarCollapsed}
-        onNewChat={newChat} onRenameChat={handleRenameChat} onSignOut={() => void logout()} onClose={() => setSidebarOpen(false)}
-        onCollapse={collapseSidebar} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AppHeader title={title} sidebarCollapsed={sidebarCollapsed} onMenuClick={openSidebar} messages={messages} busy={busy} />
         {currentChat?.archivedAt && (
