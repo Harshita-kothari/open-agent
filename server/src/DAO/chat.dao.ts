@@ -53,7 +53,6 @@ export class ChatDAO {
   async touch(chatId: string): Promise<void> {
     await ChatModel.updateOne({ _id: chatId }, { $set: { updatedAt: new Date() } }).exec();
   }
-
   /** Updates archivedAt only when the chat belongs to the supplied user. */
   private async setArchivedAtForUser(chatId: string, userId: string, archivedAt: Date | null) {
     return ChatModel.findOneAndUpdate(
@@ -81,6 +80,13 @@ export class ChatDAO {
 
     return ChatModel.find(filter).sort({ updatedAt: -1 }).limit(50).exec();
   }
+
+  /** Lists a bounded batch of a user's chats in creation order using an _id. */
+  async listBatchByUser(userId: string, limit: number, afterId?: string) {
+    const filter = afterId ? { userId, _id: { $gt: afterId } } : { userId };
+    return ChatModel.find(filter).sort({ _id: 1 }).limit(limit).exec();
+  }
+
 }
 
 /** Shared chat persistence adapter. */

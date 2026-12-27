@@ -117,10 +117,17 @@ describe('ChatSidebar archiving', () => {
     const user = userEvent.setup();
     const onArchiveChat = vi.fn().mockResolvedValue(undefined);
     const onLoadArchivedChats = vi.fn().mockResolvedValue(undefined);
+
     render(
       <MemoryRouter>
         <ChatSidebar
-          chats={[{ id: 'chat-1', title: 'Trip to Kyoto', updatedAt: new Date(2026, 11, 21, 10, 0).toISOString() }]}
+          chats={[
+            {
+              id: 'chat-1',
+              title: 'Trip to Kyoto',
+              updatedAt: new Date(2026, 11, 21, 10, 0).toISOString(),
+            },
+          ]}
           archivedChats={[
             {
               id: 'chat-old',
@@ -152,5 +159,56 @@ describe('ChatSidebar archiving', () => {
 
     await user.click(screen.getByRole('button', { name: 'Unarchive Old notes' }));
     expect(onArchiveChat).toHaveBeenCalledWith('chat-old', false);
+  });
+});
+
+describe('ChatSidebar loading states', () => {
+  function renderWithStatus(
+    status: 'loading' | 'loaded' | 'failed',
+    chats: { id: string; title: string }[] = [],
+  ) {
+    return render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={chats}
+          status={status}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it('shows a loading status instead of the empty message while loading', () => {
+    renderWithStatus('loading');
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    expect(screen.queryByText('No chats yet')).not.toBeInTheDocument();
+  });
+
+  it('shows the chats once loaded', () => {
+    renderWithStatus('loaded', [{ id: 'chat-1', title: 'Trip to Kyoto' }]);
+
+    expect(screen.getByRole('link', { name: 'Trip to Kyoto' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('says there are no chats only when the loaded list is empty', () => {
+    renderWithStatus('loaded');
+
+    expect(screen.getByText('No chats yet')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('removes the placeholders without claiming the list is empty when loading fails', () => {
+    renderWithStatus('failed');
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('No chats yet')).not.toBeInTheDocument();
   });
 });
