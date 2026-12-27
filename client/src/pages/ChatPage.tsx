@@ -233,8 +233,8 @@ export function ChatPage() {
     }
   }, [messages]);
 
-  // Show the open chat's title in the browser tab.
-  // Restore the default title when this page unmounts.
+  // Show the open chat's title in the browser tab. The cleanup restores the default
+  // when the title changes and when this page unmounts, for example after sign-out.
   useEffect(() => {
     document.title = activeTitle ? `${activeTitle} · QuietChat` : 'QuietChat';
 
@@ -245,8 +245,7 @@ export function ChatPage() {
 
   const markResponseDone = useBackgroundDoneTitle(activeTitle);
 
-  // The server creates a conversation with the first message,
-  // so a new chat is just the empty composer.
+  // The server creates a conversation with the first message, so a new chat is just the empty composer.
   function newChat() {
     abortVoice();
     setError('');
