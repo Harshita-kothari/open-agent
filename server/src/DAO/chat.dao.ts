@@ -12,9 +12,17 @@ export class ChatDAO {
     return ChatModel.create({ userId, disabledTools: [...disabledTools], style });
   }
 
-  /** Lists a user's newest chats first, capped at fifty. */
+  /** Lists a user's pinned chats first, followed by recently active chats. */
   async listByUser(userId: string) {
-    return ChatModel.find({ userId }).sort({ updatedAt: -1 }).limit(50).exec();
+    return ChatModel.find({ userId }).sort({ pinnedAt: -1, updatedAt: -1, _id: -1 }).limit(50).exec();
+  }
+  /** Pins or unpins a chat only when it belongs to the supplied user. */
+  async updatePinForUser(chatId: string, userId: string, pinned: boolean) {
+    return ChatModel.findOneAndUpdate(
+      { _id: chatId, userId },
+      { $set: { pinnedAt: pinned ? new Date() : null } },
+      { new: true, runValidators: true, timestamps: false },
+    ).exec();
   }
 
   /** Finds a chat only when it belongs to the supplied user. */
@@ -86,13 +94,13 @@ export class ChatDAO {
     return this.setArchivedAtForUser(chatId, userId, null);
   }
 
-  /** Lists a user's active or archived chats newest first, capped at fifty. */
+  /** Lists a user's active or archived chats with pinned chats first, then newest first, capped at fifty. */
   async listByUserAndArchiveState(userId: string, archived: boolean) {
     const filter = archived
       ? { userId, archivedAt: { $ne: null } }
       : { userId, archivedAt: null };
 
-    return ChatModel.find(filter).sort({ updatedAt: -1 }).limit(50).exec();
+    return ChatModel.find(filter).sort({ pinnedAt: -1, updatedAt: -1, _id: -1 }).limit(50).exec();
   }
 
   /** Deletes a chat by its identifier. */
