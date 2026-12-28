@@ -4,15 +4,18 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client.ts';
 import {
   archiveChat,
+  branchChat,
   getChat,
   listChats,
   listMessages,
   renameChat,
   streamMessage,
   streamRegenerate,
+  updateChatStyle,
   updateChatTools,
   type Chat,
   type Message,
+  type ResponseStyle,
 } from '../api/chats.ts';
 import { readSseStream, type StreamEvent } from '../api/sse.ts';
 import { useAuth } from '../auth/AuthContext.tsx';
@@ -21,6 +24,7 @@ import { ChatSidebar } from '../components/ChatSidebar.tsx';
 import { ChatToolsMenu } from '../components/ChatToolsMenu.tsx';
 import { MessageInput } from '../components/MessageInput.tsx';
 import { MessageList } from '../components/MessageList.tsx';
+import { ResponseStylePicker } from '../components/ResponseStylePicker.tsx';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition.ts';
 import useBackgroundDoneTitle from '../hooks/useBackgroundDoneTitle.ts';
 
@@ -63,14 +67,15 @@ export function ChatPage() {
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [archivedChats, setArchivedChats] = useState<Chat[]>([]);
-  const [chatsLoaded, setChatsLoaded] = useState(false);
   const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [viewedChat, setViewedChat] = useState<Chat | null>(null);
   const [chatsStatus, setChatsStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [settledChatId, setSettledChatId] = useState<string>();
 
   const [messages, setMessages] = useState<Message[]>([]);
-  const [prompt, setPrompt] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draftKey = chatId ?? 'new';
+  const prompt = drafts[draftKey] ?? '';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -78,7 +83,9 @@ export function ChatPage() {
   const [activeTools, setActiveTools] = useState<ActiveTool[]>([]);
   const [newChatDisabledTools, setNewChatDisabledTools] = useState<string[]>([]);
   const [savingTools, setSavingTools] = useState(false);
-
+  const [newChatStyle, setNewChatStyle] = useState<ResponseStyle>('default');
+  // Styles that are still being saved, by chat id, so a slow save only holds up its own chat.
+  const [pendingStyles, setPendingStyles] = useState<Partial<Record<string, ResponseStyle>>>({});
   const voice = useSpeechRecognition({ value: prompt, onChange: setPrompt, onError: setError });
   const abortVoice = voice.abort;
 
@@ -86,6 +93,7 @@ export function ChatPage() {
   const scrollContainerRef = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const startedChatId = useRef<string | null>(null);
+  const savedStyleCount = useRef(0);
   const currentChatId = useRef(chatId);
   const archivedChatsRef = useRef(archivedChats);
   const viewedChatRef = useRef(viewedChat);
@@ -93,18 +101,23 @@ export function ChatPage() {
   const regenerationInProgress = useRef(false);
   const isNearBottomRef = useRef(true);
   const lastScrollTopRef = useRef(0);
-
   const currentChat = chats.find((chat) => chat.id === chatId)
     ?? archivedChats.find((chat) => chat.id === chatId)
     ?? (viewedChat?.id === chatId ? viewedChat : undefined);
 
-  const title = currentChat?.title || 'New chat';
+  const activeTitle = currentChat?.title;
+  const title = activeTitle || 'New chat';
   const messagesLoading = chatId !== undefined && settledChatId !== chatId;
-  const activeTitle = chats.find((chat) => chat.id === chatId)?.title;
+  const disabledTools = chatId ? (currentChat?.disabledTools ?? []) : newChatDisabledTools;
+  const savedStyle = chatId ? (currentChat?.style ?? 'default') : newChatStyle;
+  const pendingStyle = chatId ? pendingStyles[chatId] : undefined;
+  // Show a picked style right away, even though it is still being saved.
+  const style = pendingStyle ?? savedStyle;
+  const chatIsMissing = Boolean(chatId) && !currentChat;
 
-  const disabledTools = chatId
-    ? (chats.find((chat) => chat.id === chatId)?.disabledTools ?? [])
-    : newChatDisabledTools;
+  function setPrompt(value: string) {
+    setDrafts((current) => ({ ...current, [draftKey]: value }));
+  }
 
   function resetAutoScroll() {
     isNearBottomRef.current = true;
@@ -113,7 +126,10 @@ export function ChatPage() {
 
   useEffect(() => {
     currentChatId.current = chatId;
-    if (chatId) setNewChatDisabledTools([]);
+    if (chatId) {
+      setNewChatDisabledTools([]);
+      setNewChatStyle('default');
+    }
   }, [chatId]);
 
   useEffect(() => {
@@ -128,7 +144,6 @@ export function ChatPage() {
     listChats()
       .then((loadedChats) => {
         setChats(loadedChats);
-        setChatsLoaded(true);
         setChatsStatus('loaded');
       })
       .catch((reason: unknown) => {
@@ -137,15 +152,9 @@ export function ChatPage() {
       });
   }, []);
 
+  // The list only holds recent or active chats, so an older or archived chat opened by link is loaded here.
   useEffect(() => {
-    if (!chatId || !chatsLoaded) return;
-
-    if (
-      chats.some((chat) => chat.id === chatId) ||
-      archivedChats.some((chat) => chat.id === chatId)
-    ) {
-      return;
-    }
+    if (!chatId || chatsStatus === 'loading' || !chatIsMissing) return;
 
     let ignore = false;
 
@@ -153,12 +162,12 @@ export function ChatPage() {
       .then((loadedChat) => {
         if (!ignore) setViewedChat(loadedChat);
       })
-      .catch(() => {});
+      .catch(() => {}); // Loading this chat's messages already reports the error.
 
     return () => {
       ignore = true;
     };
-  }, [archivedChats, chatId, chats, chatsLoaded]);
+  }, [chatId, chatIsMissing, chatsStatus]);
 
   useEffect(() => {
     let ignore = false;
@@ -229,7 +238,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (isNearBottomRef.current) {
-      bottom.current?.scrollIntoView({ behavior: 'auto' });
+      bottom.current?.scrollIntoView?.({ behavior: 'auto' });
     }
   }, [messages]);
 
@@ -248,9 +257,11 @@ export function ChatPage() {
   // The server creates a conversation with the first message, so a new chat is just the empty composer.
   function newChat() {
     abortVoice();
+    setDrafts((current) => ({ ...current, new: '' }));
     setError('');
     setSidebarOpen(false);
     setNewChatDisabledTools([]);
+    setNewChatStyle('default');
     navigate('/chats');
   }
 
@@ -285,18 +296,45 @@ export function ChatPage() {
     }
   }
 
+  async function changeStyle(next: ResponseStyle) {
+    if (!chatId) {
+      setNewChatStyle(next);
+      return;
+    }
+    setError('');
+    setPendingStyles((current) => ({ ...current, [chatId]: next }));
+    try {
+      const updatedChat = await updateChatStyle(chatId, next);
+      savedStyleCount.current += 1;
+      setChats((current) =>
+        current.map((chat) => (chat.id === chatId ? { ...chat, style: updatedChat.style } : chat)));
+      setArchivedChats((current) =>
+        current.map((chat) => (chat.id === chatId ? { ...chat, style: updatedChat.style } : chat)));
+      setViewedChat((current) =>
+        current?.id === chatId ? { ...current, style: updatedChat.style } : current);
+    } catch (reason) {
+      if (currentChatId.current === chatId) {
+        setError(reason instanceof ApiError ? reason.message : 'Unable to save the response style.');
+      }
+    } finally {
+      setPendingStyles((current) => ({ ...current, [chatId]: undefined }));
+    }
+  }
+
   async function handleRenameChat(id: string, newTitle: string) {
     const updatedChat = await renameChat(id, newTitle);
-
+    // A rename never changes the style, so keep the one shown here: it may be newer than this response.
     setChats((current) =>
-      current.map((chat) => (chat.id === id ? updatedChat : chat)),
+      current.map((chat) => (chat.id === id ? { ...updatedChat, style: chat.style } : chat)),
     );
 
     setArchivedChats((current) =>
-      current.map((chat) => (chat.id === id ? updatedChat : chat)),
+      current.map((chat) => (chat.id === id ? { ...updatedChat, style: chat.style } : chat)),
     );
 
-    setViewedChat((current) => current?.id === id ? updatedChat : current);
+    setViewedChat((current) =>
+      current?.id === id ? { ...updatedChat, style: current.style } : current,
+    );
   }
 
   async function handleLoadArchivedChats() {
@@ -324,6 +362,30 @@ export function ChatPage() {
     }
   }
 
+  async function handleBranch(messageId: string) {
+    if (!chatId || busy) return;
+
+    setError('');
+
+    try {
+      const newChat = await branchChat(chatId, messageId);
+
+      setChats((current) => [
+        newChat,
+        ...current.filter((chat) => chat.id !== newChat.id),
+      ]);
+
+      setSidebarOpen(false);
+      navigate(`/chats/${newChat.id}`);
+    } catch (reason) {
+      setError(
+        reason instanceof ApiError
+          ? reason.message
+          : 'Unable to branch this conversation.',
+      );
+    }
+  }
+
   async function handleArchiveChat(id: string, archived: boolean) {
     try {
       const updatedChat = await archiveChat(id, archived);
@@ -344,7 +406,7 @@ export function ChatPage() {
         ]);
       }
 
-      setViewedChat((current) => current?.id === id ? updatedChat : current);
+      setViewedChat((current) => (current?.id === id ? updatedChat : current));
     } catch (reason) {
       setError(
         reason instanceof ApiError
@@ -358,11 +420,10 @@ export function ChatPage() {
     event.preventDefault();
 
     const content = prompt.trim();
-
-    if (!content || busy || savingTools) return;
-
+    if (!content || busy || savingTools || pendingStyle) return;
     const submittedChatId = chatId;
     const submittedDisabledTools = disabledTools;
+    const submittedStyle = style;
     let responseChatId = chatId;
 
     abortVoice();
@@ -383,23 +444,12 @@ export function ChatPage() {
         content,
         chatId,
         chatId ? undefined : submittedDisabledTools,
+        submittedStyle,
       );
-
-      if (!response.body) {
-        throw new Error('The server did not start a response stream.');
-      }
-
+      if (!response.body) throw new Error('The server did not start a response stream.');
       for await (const streamEvent of readSseStream(response.body)) {
-        applyEvent(
-          streamEvent,
-          submittedChatId,
-          responseChatId,
-          submittedDisabledTools,
-        );
-
-        if (streamEvent.type === 'conversation') {
-          responseChatId = streamEvent.conversationId;
-        }
+        applyEvent(streamEvent, submittedChatId, responseChatId, submittedDisabledTools, submittedStyle);
+        if (streamEvent.type === 'conversation') responseChatId = streamEvent.conversationId;
       }
     } catch (reason) {
       const responseIsVisible =
@@ -559,15 +609,16 @@ export function ChatPage() {
   }
 
   function refreshChat(chatId: string) {
+    const countBefore = savedStyleCount.current;
     getChat(chatId)
       .then((updatedChat) => {
-        setChats((current) =>
-          current.map((chat) => chat.id === chatId ? updatedChat : chat),
-        );
+        // A style saved while this request was loading is newer than the one in its response.
+        const keepStyle = savedStyleCount.current !== countBefore;
+        const mergeChat = (chat: Chat) => (keepStyle ? { ...updatedChat, style: chat.style } : updatedChat);
 
-        setViewedChat((current) =>
-          current?.id === chatId ? updatedChat : current,
-        );
+        setChats((current) => current.map((chat) => (chat.id === chatId ? mergeChat(chat) : chat)));
+        setArchivedChats((current) => current.map((chat) => (chat.id === chatId ? mergeChat(chat) : chat)));
+        setViewedChat((current) => (current?.id === chatId ? mergeChat(current) : current));
       })
       .catch(() => {});
   }
@@ -577,6 +628,7 @@ export function ChatPage() {
     submittedChatId?: string,
     responseChatId?: string,
     initialTools: string[] = [],
+    initialStyle: ResponseStyle = 'default',
   ) {
     const responseIsVisible =
       currentChatId.current === (responseChatId ?? submittedChatId) ||
@@ -633,6 +685,7 @@ export function ChatPage() {
           title: event.title,
           updatedAt: new Date().toISOString(),
           disabledTools: initialTools,
+          style: initialStyle,
         },
         ...current,
       ]);
@@ -790,10 +843,11 @@ export function ChatPage() {
           <MessageList
             messages={messages}
             loading={messagesLoading}
-            busy={busy}
+            busy={busy || Boolean(pendingStyle)}
             activeTools={activeTools}
             onSuggestion={applySuggestion}
             onRegenerate={regenerate}
+            onBranch={handleBranch}
           />
 
           <div ref={bottom} />
@@ -805,8 +859,7 @@ export function ChatPage() {
               {error}
             </p>
           )}
-
-          <div className="mx-auto mb-2 max-w-3xl">
+          <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2">
             <ChatToolsMenu
               key={chatId ?? 'new'}
               disabledTools={disabledTools}
@@ -814,11 +867,17 @@ export function ChatPage() {
               onLoad={loadChatTools}
               onChange={changeChatTools}
             />
+            <ResponseStylePicker
+              style={style}
+              disabled={busy || chatIsMissing}
+              saving={Boolean(pendingStyle)}
+              onChange={(next) => void changeStyle(next)}
+            />
           </div>
 
           <MessageInput
             value={prompt}
-            busy={busy || savingTools}
+            busy={busy || savingTools || Boolean(pendingStyle)}
             inputRef={input}
             voice={voice}
             onChange={setPrompt}
