@@ -3201,7 +3201,7 @@ describe('chat workspace', () => {
       if (url === '/api/conversation/chat-1/archive' && init?.method === 'PATCH') {
         expect(JSON.parse(String(init.body))).toEqual({ archived: true });
         if (failArchive) {
-          return Response.json({ success: false, message: 'Unable to archive chat' }, { status: 500 });
+          return Response.json({ success: false, message: 'Unable to archive chat', error: { code: 'ARCHIVE_FAILED', details: [] } }, { status: 500 });
         }
         return Response.json({ success: true, data: { conversation: archivedConversation } });
       }
