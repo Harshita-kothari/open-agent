@@ -116,6 +116,16 @@ export const conversationToolsValidators = [
   disabledToolsValidator(),
 ];
 
+/** Validates a search query across conversations. */
+export const searchConversationValidators = [
+  query('q')
+    .isString()
+    .bail()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Search query must be 2–100 characters'),
+];
+
 /** Validates the conversation id and boolean archive flag. */
 export const archiveConversationValidators = [
   param('conversationId').isMongoId().withMessage('Invalid conversation id'),
