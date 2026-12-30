@@ -183,6 +183,7 @@ describe('ChatSidebar archiving', () => {
           collapsed={false}
           onNewChat={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onOpenSwitcher={vi.fn()}
           onArchiveChat={onArchiveChat}
           onLoadArchivedChats={onLoadArchivedChats}
           onPinChat={vi.fn().mockResolvedValue(undefined)}
