@@ -16,6 +16,7 @@ type Props = {
   open: boolean;
   collapsed: boolean;
   onNewChat: () => void;
+  onOpenSwitcher: () => void;
   onRenameChat: (chatId: string, title: string) => Promise<void>;
   onArchiveChat?: (chatId: string, archived: boolean) => Promise<void>;
   onLoadArchivedChats?: () => Promise<void>;
@@ -63,6 +64,7 @@ export function ChatSidebar({
   open,
   collapsed,
   onNewChat,
+  onOpenSwitcher,
   onRenameChat,
   onArchiveChat,
   onLoadArchivedChats,
@@ -323,6 +325,20 @@ export function ChatSidebar({
         >
           <Icon name="plus" />
           New chat
+        </button>
+
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k Meta+k"
+          onClick={onOpenSwitcher}
+          className="mt-3 flex min-h-10 items-center gap-2 rounded-full px-4 text-sm hover:bg-hover"
+        >
+          <Icon name="search" className="size-4" />
+          Quick switcher
+          <kbd aria-hidden="true" className="ml-auto rounded-md bg-surface px-2 py-1 font-sans text-xs text-muted">
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+          </kbd>
         </button>
 
         <label className="relative mt-4 block">
