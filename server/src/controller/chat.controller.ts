@@ -348,7 +348,12 @@ export class ChatController {
       writeSseEvent(res, { type: 'conversation', conversationId: chatId, title: chat.title });
 
       try {
-        for await (const event of streamAgentReply(agent, history, abortController.signal)) {
+        for await (const event of streamAgentReply(
+          agent,
+          history,
+          abortController.signal,
+          attachment?.text,
+        )) {
           if (abortController.signal.aborted) break;
           if (event.type === 'done') {
             const assistantMessage = await this.messages.create({
@@ -357,6 +362,7 @@ export class ChatController {
               role: 'assistant',
               content: event.text,
               toolsUsed: event.toolsUsed,
+              toolSteps: event.toolSteps,
               ...(event.usage ? { usage: event.usage } : {}),
             });
 
@@ -371,6 +377,7 @@ export class ChatController {
                 messageId: assistantMessage._id.toString(),
                 text: event.text,
                 toolsUsed: event.toolsUsed,
+                toolSteps: event.toolSteps,
                 ...(event.usage ? { usage: event.usage } : {}),
               });
             }
@@ -486,6 +493,7 @@ export class ChatController {
               userId,
               content: event.text,
               toolsUsed: event.toolsUsed,
+              toolSteps: event.toolSteps,
               usage: event.usage,
             });
 
@@ -508,6 +516,7 @@ export class ChatController {
               messageId: updatedMessage._id.toString(),
               text: event.text,
               toolsUsed: event.toolsUsed,
+              toolSteps: event.toolSteps,
               ...(updatedMessage.usage ? { usage: updatedMessage.usage } : {}),
             });
             break;
