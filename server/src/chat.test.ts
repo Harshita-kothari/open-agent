@@ -11,6 +11,7 @@ import { ChatModel } from './models/chat.model.js';
 import { MessageModel } from './models/message.model.js';
 import { UserModel } from './models/user.model.js';
 import { ScriptedModel } from './test/scriptedModel.js';
+import { MessageDAO } from './DAO/message.dao.js';
 
 let mongo: MongoMemoryServer;
 
@@ -1031,6 +1032,92 @@ describe('conversation API', () => {
     expect(messages[1].content).toBe('Regenerated answer.');
   });
 
+  it('accepts only one concurrent send while the first message write is delayed', async () => {
+    let markWriteStarted!: () => void;
+    let releaseWrite!: () => void;
+
+    const writeStarted = new Promise<void>((resolve) => {
+      markWriteStarted = resolve;
+    });
+
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+
+    const app = scriptedApp([
+      new AIMessage('Initial reply.'),
+      new AIMessage('First reply.'),
+    ]);
+    const token = await register(app, 'concurrent-send-write@example.com');
+
+    const first = await request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'Create a conversation.' });
+
+    const chatId = conversationIdFrom(first.text);
+
+    const originalCreate = MessageDAO.prototype.create;
+
+    vi.spyOn(MessageDAO.prototype, 'create').mockImplementation(async function (
+  this: MessageDAO,
+  input,
+) {
+      if (input.role === 'user' && input.content === 'First concurrent message.') {
+        markWriteStarted();
+        await writeGate;
+      }
+
+      return originalCreate.call(this, input);
+    });
+
+    // Start the first request immediately.
+    const firstSend = request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        conversationId: chatId,
+        content: 'First concurrent message.',
+      })
+      .then((response) => response);
+
+    // Wait until the first request reaches the delayed database write.
+    await writeStarted;
+
+    try {
+      const secondSend = await request(app)
+        .post('/api/conversation')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          conversationId: chatId,
+          content: 'Second concurrent message.',
+        });
+
+      expect(secondSend.status).toBe(409);
+      expect(secondSend.body.error.code).toBe('GENERATION_IN_PROGRESS');
+    } finally {
+      releaseWrite();
+    }
+
+    const firstResponse = await firstSend;
+
+    const messages = await MessageModel.find({ chatId }).sort({
+      createdAt: 1,
+      _id: 1,
+    });
+
+    expect(firstResponse.status).toBe(200);
+    expect(firstResponse.text).toContain('event: done');
+
+    expect(messages).toHaveLength(4);
+    expect(messages.map((message) => message.content)).toEqual([
+      'Create a conversation.',
+      'Initial reply.',
+      'First concurrent message.',
+      'First reply.',
+    ]);
+  });
+
   it('rejects a concurrent regeneration while another regeneration owns the generation guard', async () => {
     let markGenerationStarted!: () => void;
     let releaseGeneration!: () => void;
@@ -1143,6 +1230,7 @@ describe('conversation API', () => {
       userId: user?._id,
       role: 'user',
       content: 'First question.',
+      createdAt: new Date('2026-01-01T10:00:00.000Z'),
     });
 
     await MessageModel.create({
@@ -1150,6 +1238,7 @@ describe('conversation API', () => {
       userId: user?._id,
       role: 'assistant',
       content: 'First answer.',
+      createdAt: new Date('2026-01-01T10:00:01.000Z'),
     });
 
     await MessageModel.create({
@@ -1157,6 +1246,7 @@ describe('conversation API', () => {
       userId: user?._id,
       role: 'user',
       content: 'Second question.',
+      createdAt: new Date('2026-01-01T10:00:02.000Z'),
     });
 
     const response = await request(app)
@@ -1166,7 +1256,6 @@ describe('conversation API', () => {
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('INVALID_REGENERATION');
     expect(await MessageModel.countDocuments({ chatId: chat._id })).toBe(3);
-
   });
 
   it('streams tool lifecycle events and persists tools used', async () => {
