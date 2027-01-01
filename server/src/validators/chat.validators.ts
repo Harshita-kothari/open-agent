@@ -1,5 +1,6 @@
 import { body, param, query } from 'express-validator';
 import { responseStyleNames } from '../agent/responseStyles.js';
+import { translationLanguages } from '../agent/translateAgent.js';
 import { tools } from '../agent/toolRegistry.js';
 
 const toolNames = new Set(tools.map((tool) => tool.name));
@@ -83,6 +84,10 @@ export const sendMessageValidators = [
     .withMessage('Attachment text must not contain a NUL character'),
   disabledToolsValidator().optional(),
   styleValidator().optional(),
+  body('webSearch')
+    .optional()
+    .custom((value) => typeof value === 'boolean')
+    .withMessage('Web search must be a boolean'),
 ];
 
 /** Validates the conversation id and replacement title for a rename request. */
@@ -110,10 +115,31 @@ export const branchMessageValidators = [
   param('messageId').isMongoId().withMessage('Invalid message id'),
 ];
 
+/** Validates a translation request for one assistant message. */
+export const translateMessageValidators = [
+  param('conversationId').isMongoId().withMessage('Invalid conversation id'),
+  param('messageId').isMongoId().withMessage('Invalid message id'),
+  body('language')
+    .isString()
+    .bail()
+    .isIn(Object.keys(translationLanguages))
+    .withMessage(`Language must be one of: ${Object.keys(translationLanguages).join(', ')}`),
+];
+
 /** Validates the conversation id and its replacement disabled-tool list. */
 export const conversationToolsValidators = [
   param('conversationId').isMongoId().withMessage('Invalid conversation id'),
   disabledToolsValidator(),
+];
+
+/** Validates a search query across conversations. */
+export const searchConversationValidators = [
+  query('q')
+    .isString()
+    .bail()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Search query must be 2–100 characters'),
 ];
 
 /** Validates the conversation id and boolean archive flag. */

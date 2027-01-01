@@ -11,7 +11,9 @@ import {
   listConversationsValidators,
   pinConversationValidators,
   renameConversationValidators,
+  searchConversationValidators,
   sendMessageValidators,
+  translateMessageValidators,
 } from '../validators/chat.validators.js';
 
 /** Creates the authenticated conversation route group. */
@@ -27,6 +29,7 @@ export function createChatRouter(controller: ChatController): Router {
   // PATCH /:conversationId/style: param conversationId, body style.
   // PATCH /:conversationId/archive: param conversationId, body archived.
   // POST /:conversationId/messages/:messageId/branch: param conversationId and messageId.
+  // POST /:conversationId/messages/:messageId/translate: param conversationId and messageId, body language.
   // GET /:conversationId and GET /:conversationId/messages: param conversationId.
 
   router.use(requireAuth);
@@ -34,12 +37,19 @@ export function createChatRouter(controller: ChatController): Router {
   router.post('/', sendMessageValidators, validate, controller.sendMessage);
   router.post('/:conversationId/regenerate', conversationIdValidators, validate, controller.regenerate);
   router.get('/', listConversationsValidators, validate, controller.list);
+  router.get('/search', searchConversationValidators, validate, controller.search);
   router.patch('/:conversationId', renameConversationValidators, validate, controller.rename);
   router.patch('/:conversationId/pin', pinConversationValidators, validate, controller.pin);
   router.patch('/:conversationId/tools', conversationToolsValidators, validate, controller.updateTools);
   router.patch('/:conversationId/archive', archiveConversationValidators, validate, controller.archive);
   router.patch('/:conversationId/style', conversationStyleValidators, validate, controller.updateStyle);
   router.get('/:conversationId/messages', conversationIdValidators, validate, controller.listMessages);
+  router.post(
+    '/:conversationId/messages/:messageId/translate',
+    translateMessageValidators,
+    validate,
+    controller.translateMessage,
+  );
   router.post(
     '/:conversationId/messages/:messageId/branch',
     branchMessageValidators,

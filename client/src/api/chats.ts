@@ -1,6 +1,20 @@
+
 import { request, requestStream } from './client.ts';
 
 export type ResponseStyle = 'default' | 'concise' | 'detailed' | 'friendly';
+
+export const translationLanguages = {
+  en: 'English',
+  hi: 'Hindi',
+  mr: 'Marathi',
+  bn: 'Bengali',
+  ta: 'Tamil',
+  te: 'Telugu',
+  gu: 'Gujarati',
+  ur: 'Urdu',
+} as const;
+
+export type TranslationLanguage = keyof typeof translationLanguages;
 
 export type Chat = {
   id: string;
@@ -17,15 +31,42 @@ export type TokenUsage = {
   outputTokens: number;
   isEstimated?: boolean;
 };
+export type ToolStep = {
+  name: string;
+  input: string;
+};
+export type ActiveTool = {
+  id: string;
+  name: string;
+  status: 'started' | 'finished';
+  input?: string;
+};
+
+export type WebSource = {
+  title: string;
+  url: string;
+  snippet?: string;
+};
 
 export type Message = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   toolsUsed?: string[];
+  toolSteps?: ToolStep[];
+  translations?: Partial<Record<TranslationLanguage, string>>;
   usage?: TokenUsage;
+  stopped?: boolean;
+  sources?: WebSource[];
 };
 export type ChatAttachment = { name: string; text: string };
+
+export type MessageSearchResult = {
+  chatId: string;
+  chatTitle: string;
+  messageId: string;
+  snippet: string;
+};
 
 export async function listChats(archived?: boolean): Promise<Chat[]> {
   const query = archived === undefined ? '' : `?archived=${archived}`;
@@ -40,18 +81,28 @@ export async function listMessages(chatId: string): Promise<Message[]> {
   return (await request<{ messages: Message[] }>(`/conversation/${chatId}/messages`)).messages;
 }
 
+export async function searchMessages(q: string): Promise<MessageSearchResult[]> {
+  return (
+    await request<{ results: MessageSearchResult[] }>(`/conversation/search?q=${encodeURIComponent(q)}`)
+  ).results;
+}
+
 export async function updateChatTools(chatId: string, disabledTools: string[]): Promise<Chat> {
-  return (await request<{ conversation: Chat }>(`/conversation/${chatId}/tools`, {
-    method: 'PATCH',
-    body: JSON.stringify({ disabledTools }),
-  })).conversation;
+  return (
+    await request<{ conversation: Chat }>(`/conversation/${chatId}/tools`, {
+      method: 'PATCH',
+      body: JSON.stringify({ disabledTools }),
+    })
+  ).conversation;
 }
 
 export async function updateChatStyle(chatId: string, style: ResponseStyle): Promise<Chat> {
-  return (await request<{ conversation: Chat }>(`/conversation/${chatId}/style`, {
-    method: 'PATCH',
-    body: JSON.stringify({ style }),
-  })).conversation;
+  return (
+    await request<{ conversation: Chat }>(`/conversation/${chatId}/style`, {
+      method: 'PATCH',
+      body: JSON.stringify({ style }),
+    })
+  ).conversation;
 }
 
 export async function renameChat(chatId: string, title: string): Promise<Chat> {
@@ -80,10 +131,24 @@ export async function archiveChat(chatId: string, archived: boolean): Promise<Ch
 }
 
 export async function branchChat(chatId: string, messageId: string): Promise<Chat> {
-  return (await request<{ conversation: Chat }>(
-    `/conversation/${chatId}/messages/${messageId}/branch`,
-    { method: 'POST' },
-  )).conversation;
+  return (
+    await request<{ conversation: Chat }>(`/conversation/${chatId}/messages/${messageId}/branch`, {
+      method: 'POST',
+    })
+  ).conversation;
+}
+
+export async function translateMessage(
+  chatId: string,
+  messageId: string,
+  language: TranslationLanguage,
+): Promise<string> {
+  return (
+    await request<{ translation: string }>(
+      `/conversation/${chatId}/messages/${messageId}/translate`,
+      { method: 'POST', body: JSON.stringify({ language }) },
+    )
+  ).translation;
 }
 
 /** Streams a reply, continuing `conversationId` when given or starting a new conversation otherwise. */
@@ -93,6 +158,8 @@ export function streamMessage(
   attachment?: ChatAttachment,
   disabledTools?: string[],
   style?: ResponseStyle,
+  signal?: AbortSignal,
+  webSearch?: boolean,
 ): Promise<Response> {
   return requestStream('/conversation', {
     method: 'POST',
@@ -102,7 +169,9 @@ export function streamMessage(
       ...(attachment ? { attachment } : {}),
       disabledTools: conversationId || !disabledTools?.length ? undefined : disabledTools,
       style: conversationId || style === 'default' ? undefined : style,
+      ...(webSearch ? { webSearch: true } : {}),
     }),
+    signal,
   });
 }
 
