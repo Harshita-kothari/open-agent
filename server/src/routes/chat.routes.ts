@@ -9,6 +9,7 @@ import {
   conversationStyleValidators,
   conversationToolsValidators,
   listConversationsValidators,
+  messageFeedbackValidators,
   pinConversationValidators,
   renameConversationValidators,
   searchConversationValidators,
@@ -31,6 +32,7 @@ export function createChatRouter(controller: ChatController): Router {
   // POST /:conversationId/messages/:messageId/branch: param conversationId and messageId.
   // POST /:conversationId/messages/:messageId/translate: param conversationId and messageId, body language.
   // GET /:conversationId and GET /:conversationId/messages: param conversationId.
+  // PATCH /:conversationId/messages/:messageId/feedback: params conversationId, messageId; body rating, reason.
 
   router.use(requireAuth);
 
@@ -44,6 +46,7 @@ export function createChatRouter(controller: ChatController): Router {
   router.patch('/:conversationId/archive', archiveConversationValidators, validate, controller.archive);
   router.patch('/:conversationId/style', conversationStyleValidators, validate, controller.updateStyle);
   router.get('/:conversationId/messages', conversationIdValidators, validate, controller.listMessages);
+  router.patch('/:conversationId/messages/:messageId/feedback', messageFeedbackValidators, validate, controller.rateMessage);
   router.post(
     '/:conversationId/messages/:messageId/translate',
     translateMessageValidators,

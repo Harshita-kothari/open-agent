@@ -57,6 +57,7 @@ function chatApp() {
     updateStyle: spyHandler(),
     listMessages: spyHandler(),
     translateMessage: spyHandler(),
+    rateMessage: spyHandler(),
     get: spyHandler(),
     search: spyHandler(),
   };
